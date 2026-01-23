@@ -1,0 +1,30 @@
+{
+	"schemaVersion": 1,
+	"id": "oldchunkborders",
+	"version": "${version}",
+	"name": "Old Debug Rendering",
+	"description": "Brings back the pre 1.21.11 debug renderer.",
+	"authors": [
+		"KAkos1220"
+	],
+	"license": "MIT",
+	"icon": "assets/oldchunkborders/icon.png",
+	"entrypoints": {
+		"main": [
+			"net.kakos1220.oldchunkborders.OldChunkBorders"
+		],
+		"modmenu": [
+			"net.kakos1220.oldchunkborders.config.ConfigScreen"
+		]
+	},
+	"environment": "*",
+	"mixins": [
+		"oldchunkborders.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=0.18.4",
+		"minecraft": ">=1.21.11",
+		"java": ">=21",
+		"fabric-api": "*"
+	}
+}
