@@ -7,6 +7,11 @@
 	"authors": [
 		"KAkos1220"
 	],
+	"contact": {
+		"homepage": "https://modrinth.com/mod/old-debug-rendering",
+		"sources": "https://github.com/KAkos1220/OldDebugRendering",
+		"issues": "https://github.com/KAkos1220/OldDebugRendering/issues"
+	},
 	"license": "MIT",
 	"icon": "assets/oldchunkborders/icon.png",
 	"entrypoints": {
