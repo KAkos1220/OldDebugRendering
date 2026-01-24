@@ -3,7 +3,7 @@
 	"id": "oldchunkborders",
 	"version": "${version}",
 	"name": "Old Debug Rendering",
-	"description": "Brings back the pre 1.21.11 debug renderer.",
+	"description": "Brings back the pre 1.21.11 debug renderers.",
 	"authors": [
 		"KAkos1220"
 	],
