@@ -31,7 +31,7 @@ public class MyChunkBorderRenderer extends ChunkBorderRenderer {
 
     public void emitGizmos(double d, double e, double f, DebugValueAccess debugValueAccess, Frustum frustum, float g) {
         if (ModConfig.getConfig().isOldChunkBordersEnabled()) {
-            Entity entity = this.mc.gameRenderer.getMainCamera().entity();
+            Entity entity = this.mc.getCameraEntity();
             float h = (float) this.mc.level.getMinY();
             float i = (float) (this.mc.level.getMaxY() + 1);
             SectionPos sectionPos = SectionPos.of(entity.blockPosition());
@@ -78,7 +78,7 @@ public class MyChunkBorderRenderer extends ChunkBorderRenderer {
                 Gizmos.line(new Vec3(j + (double) 16.0F, (double) l, k), new Vec3(j, (double) l, k), MAJOR_LINES, 1.5F);
             }
         } else {
-            Entity entity = this.mc.gameRenderer.getMainCamera().entity();
+            Entity entity = this.mc.getCameraEntity();
             float h = (float)this.mc.level.getMinY();
             float i = (float)(this.mc.level.getMaxY() + 1);
             SectionPos sectionPos = SectionPos.of(entity.blockPosition());
