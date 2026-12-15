@@ -1,0 +1,205 @@
+import groovy.json.JsonSlurper
+import groovy.json.JsonOutput
+import java.net.http.*
+
+def latestRelease() {
+    def projectId = project.findProperty('modrinth_project_id')
+    def url = "https://api.modrinth.com/v2/project/${projectId}/version"
+
+    def userAgent = "KAkos1220/${project.findProperty('project_name')}/${project.findProperty('mod_version')}"
+    def versions = new JsonSlurper().parse([
+            requestProperties: ['User-Agent': userAgent]
+    ], new URL(url))
+    def latest = versions.max { it.date_published }
+
+    return [
+            mcVersion: latest.game_versions,
+            releaseVersion: latest.version_number,
+            releaseId: latest.id,
+            changelog: latest.changelog
+    ]
+}
+
+def getSupportedVersions() {
+    def fabric = new JsonSlurper().parse(file('src/main/resources/fabric.mod.json'))
+    def requiredVersion = fabric.depends.minecraft.replace('>=', '')
+
+    def url = 'https://api.modrinth.com/v2/tag/game_version'
+    def userAgent = "KAkos1220/${project.findProperty('project_name')}/${project.findProperty('mod_version')}"
+    def versions = new JsonSlurper().parse([
+            requestProperties: ['User-Agent': userAgent]
+    ], new URL(url))
+
+    return versions.findAll {
+        it.version_type == 'release' &&
+                compareVersions(it.version, requiredVersion) >= 0
+    }.collect { it.version }
+}
+
+def compareVersions(a, b) {
+    def v1 = a.tokenize('.').collect { it as int }
+    def v2 = b.tokenize('.').collect { it as int }
+
+    for (int i = 0; i < Math.max(v1.size(), v2.size()); i++) {
+        def n1 = i < v1.size() ? v1[i] : 0
+        def n2 = i < v2.size() ? v2[i] : 0
+
+        if (n1 != n2) return n1 <=> n2
+    }
+
+    return 0
+}
+
+def isNewRelease() {
+    def release = latestRelease()
+
+    def fabric = new groovy.json.JsonSlurper().parse(file('src/main/resources/fabric.mod.json'))
+    def mcVersion = fabric.depends.minecraft.replace('>=', '')
+
+    def highestSupported = release.mcVersion.max { a, b ->
+        compareVersions(a, b)
+    }
+
+    def modVersion = project.findProperty('mod_version')
+
+    return compareVersions(mcVersion, highestSupported) > 0 ||
+            compareVersions(modVersion, release.releaseVersion) > 0
+}
+
+def updateLatest() {
+    def release = latestRelease()
+
+    def versions = getSupportedVersions().sort { a, b -> compareVersions(a, b) }
+    def versionRange = versions.size() == 1
+            ? versions.first()
+            : "${versions.first()} - ${versions.last()}"
+
+    def changelog = release.changelog.replaceFirst(
+            /(?m)^Works in [^\r\n]*/,
+            "Works in ${versionRange}"
+    )
+
+    def token = System.getenv('MODRINTH_TOKEN')
+    def client = HttpClient.newHttpClient()
+
+    def request1 = HttpRequest.newBuilder()
+            .uri(URI.create("https://api.modrinth.com/v2/version/${release.releaseId}"))
+            .header('Authorization', token)
+            .header('Content-Type', 'application/json')
+            .method('PATCH', HttpRequest.BodyPublishers.ofString(
+                    JsonOutput.toJson([game_versions: versions])
+            ))
+            .build()
+
+    def response1 = client.send(request1, HttpResponse.BodyHandlers.ofString())
+
+    if (response1.statusCode() < 200 || response1.statusCode() >= 300) {
+        throw new GradleException("Modrinth request failed: ${response1.body()}")
+    }
+
+    def request2 = HttpRequest.newBuilder()
+            .uri(URI.create("https://api.modrinth.com/v2/version/${release.releaseId}"))
+            .header('Authorization', token)
+            .header('Content-Type', 'application/json')
+            .method('PATCH', HttpRequest.BodyPublishers.ofString(
+                    JsonOutput.toJson([changelog: changelog])
+            ))
+            .build()
+
+    def response2 = client.send(request2, HttpResponse.BodyHandlers.ofString())
+
+    if (response2.statusCode() < 200 || response2.statusCode() >= 300) {
+        throw new GradleException("Modrinth request failed: ${response2.body()}")
+    }
+}
+
+def createRelease() {
+    def latest = latestRelease()
+    def versions = getSupportedVersions().sort { a, b -> compareVersions(a, b) }
+    def versionRange = versions.size() == 1
+            ? versions.first()
+            : "${versions.first()} - ${versions.last()}"
+
+    def projectId = project.findProperty('modrinth_project_id')
+    def projectName = project.findProperty('project_name')
+    def modVersion = project.findProperty('mod_version')
+
+    def fabric = new JsonSlurper().parse(file('src/main/resources/fabric.mod.json'))
+    def mcVersion = fabric.depends.minecraft.replace('>=', '')
+
+    def changelog =
+"""Works in ${versionRange}
+
+Version: ${project.findProperty('mod_version')}"""
+
+    if (compareVersions(modVersion, latest.releaseVersion) > 0) {
+        def changes = System.in.newReader().readLine()
+        if (changes) changelog = "${changes}\n\n${changelog}"
+    }
+
+    def jar = file('build/libs').listFiles().find {
+        it.name.startsWith(projectName) &&
+                it.name.endsWith('.jar') &&
+                !it.name.endsWith('-sources.jar') &&
+                !it.name.endsWith('-dev.jar')
+    }
+
+    def data = [
+            project_id: projectId,
+            name: "${projectName} v${modVersion} ${mcVersion}",
+            version_number: modVersion,
+            changelog: changelog,
+            game_versions: versions,
+            loaders: ['fabric'],
+            version_type: 'release',
+            featured: true,
+            dependencies: [
+                    [
+                            project_id: 'P7dR8mSH',
+                            dependency_type: 'required'
+                    ]
+            ],
+            file_parts: ['jar'],
+            primary_file: 'jar'
+    ]
+
+    def boundary = UUID.randomUUID().toString()
+    def body = new ByteArrayOutputStream()
+
+    body.write("--${boundary}\r\n".getBytes('UTF-8'))
+    body.write('Content-Disposition: form-data; name="data"\r\n'.getBytes('UTF-8'))
+    body.write('Content-Type: application/json\r\n\r\n'.getBytes('UTF-8'))
+    body.write(JsonOutput.toJson(data).getBytes('UTF-8'))
+
+    body.write("\r\n--${boundary}\r\n".getBytes('UTF-8'))
+    body.write("Content-Disposition: form-data; name=\"jar\"; filename=\"${jar.name}\"\r\n".getBytes('UTF-8'))
+    body.write('Content-Type: application/java-archive\r\n\r\n'.getBytes('UTF-8'))
+    body.write(jar.bytes)
+    body.write("\r\n--${boundary}--\r\n".getBytes('UTF-8'))
+
+    def request = HttpRequest.newBuilder()
+            .uri(URI.create('https://api.modrinth.com/v2/version'))
+            .header('Authorization', System.getenv('MODRINTH_TOKEN'))
+            .header('Content-Type', "multipart/form-data; boundary=${boundary}")
+            .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray()))
+            .build()
+
+    def response = HttpClient.newHttpClient()
+            .send(request, HttpResponse.BodyHandlers.ofString())
+
+    if (response.statusCode() < 200 || response.statusCode() >= 300) {
+        throw new GradleException("Modrinth request failed: ${response.statusCode()} - ${response.body()}")
+    }
+}
+
+tasks.register('Modrinth') {
+    group = 'publishing'
+
+    doLast {
+        if (isNewRelease()) {
+            createRelease()
+        } else {
+            updateLatest()
+        }
+    }
+}
